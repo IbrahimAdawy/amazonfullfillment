@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fulfillment Energy Flow Simulator</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .btn {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn.active { background: var(--ok); color: #052e16; }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .kpi-label { color: var(--muted); font-size: 0.85rem; }
+    .kpi-val { font-size: 1.6rem; font-weight: 700; margin-top: 6px; }
+    .kpi-sub { font-size: 0.8rem; margin-top: 4px; color: var(--ok); }
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .station {
+      background: var(--card);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      position: relative;
+    }
+    .station.bottleneck { border-color: var(--danger); }
+    .station h3 { margin: 0 0 6px; font-size: 1rem; }
+    .badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .badge.ok { background: rgba(34,197,94,0.18); color: var(--ok); }
+    .badge.danger { background: rgba(239,68,68,0.2); color: var(--danger); }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    label { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 6px; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .bar-wrap {
+      height: 8px;
+      background: #0f172a;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .bar { height: 100%; background: var(--accent); transition: width 0.2s; }
+    .bar.danger { background: var(--danger); }
+    .price-strip {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .pill {
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      cursor: pointer;
+      font-size: 0.82rem;
+      background: #0f172a;
+      color: var(--text);
+    }
+    .pill.selected { border-color: var(--accent); background: rgba(56,189,248,0.15); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Amazon-Style Fulfillment Energy Flow</h1>
+        <div class="subtitle">Simulate station bottlenecks and shift non-critical load away from peak electricity prices.</div>
+      </div>
+      <button id="optBtn" class="btn">Enable Energy Optimization</button>
+    </header>
+
+    <div class="grid-kpi">
+      <div class="card">
+        <div class="kpi-label">Daily Energy Cost (EUR)</div>
+        <div id="costVal" class="kpi-val">€1,840</div>
+        <div id="costDelta" class="kpi-sub">Baseline (No load shifting)</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">System Throughput</div>
+        <div id="tpVal" class="kpi-val">0 u/hr</div>
+        <div class="kpi-sub" style="color: var(--muted);">Constrained by bottleneck</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Current Price Tier</div>
+        <div id="priceVal" class="kpi-val">€0.38/kWh</div>
+        <div id="priceLabel" class="kpi-sub" style="color: var(--warn);">Peak Window</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Bottleneck Alert</div>
+        <div id="bnVal" class="kpi-val" style="font-size:1.2rem;">None</div>
+        <div id="bnSub" class="kpi-sub" style="color: var(--muted);">Live queue check</div>
+      </div>
+    </div>
+
+    <div id="pipeline" class="pipeline"></div>
+
+    <div class="card controls">
+      <div>
+        <label><span>Incoming Order Load</span><span id="loadTxt">420 u/hr</span></label>
+        <input id="loadSlider" type="range" min="200" max="600" step="10" value="420" />
+        <label style="margin-top:12px;"><span>Grid Price Window (24h Sim)</span></label>
+        <div class="price-strip">
+          <button class="pill" data-tier="low">Off-Peak (€0.14)</button>
+          <button class="pill" data-tier="normal">Normal (€0.24)</button>
+          <button class="pill selected" data-tier="peak">Peak (€0.38)</button>
+        </div>
+      </div>
+      <div>
+        <label><span>Stowing Capacity</span><span id="stowTxt">400 u/hr</span></label>
+        <input id="stowSlider" type="range" min="250" max="600" step="10" value="400" />
+        <label style="margin-top:12px;"><span>Packing Capacity</span><span id="packTxt">450 u/hr</span></label>
+        <input id="packSlider" type="range" min="250" max="600" step="10" value="450" />
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tiers = {
+      low: { price: 0.14, label: 'Off-Peak Window', color: '#22c55e' },
+      normal: { price: 0.24, label: 'Normal Window', color: '#38bdf8' },
+      peak: { price: 0.38, label: 'Peak Window', color: '#f59e0b' }
+    };
+    let currentTier = 'peak';
+    let optimized = false;
+
+    const el = id => document.getElementById(id);
+
+    function render() {
+      const incoming = Number(el('loadSlider').value);
+      const stowCap = Number(el('stowSlider').value);
+      const packCap = Number(el('packSlider').value);
+
+      el('loadTxt').textContent = `${incoming} u/hr`;
+      el('stowTxt').textContent = `${stowCap} u/hr`;
+      el('packTxt').textContent = `${packCap} u/hr`;
+
+      const shiftFactor = (optimized && currentTier === 'peak') ? 0.78 : 1.0;
+      const effectiveInbound = Math.round(incoming * shiftFactor);
+
+      const stations = [
+        { name: '1. Inbound', cap: 520, load: effectiveInbound, kw: 38 },
+        { name: '2. Stowing', cap: stowCap, load: effectiveInbound, kw: 46 },
+        { name: '3. Picking', cap: 490, load: Math.min(effectiveInbound, stowCap), kw: 52 },
+        { name: '4. Packing', cap: packCap, load: Math.min(effectiveInbound, stowCap, 490), kw: 60 },
+        { name: '5. Shipping', cap: 550, load: Math.min(effectiveInbound, stowCap, 490, packCap), kw: 30 }
+      ];
+
+      let worst = null;
+      let minCap = Infinity;
+      const pipe = el('pipeline');
+      pipe.innerHTML = '';
+
+      stations.forEach(s => {
+        const util = Math.round((s.load / s.cap) * 100);
+        const isBn = s.load > s.cap || (s.cap < minCap && util >= 95);
+        if (s.load > s.cap && !worst) worst = s.name;
+        if (s.cap < minCap) minCap = s.cap;
+
+        const div = document.createElement('div');
+        div.className = `station ${s.load > s.cap ? 'bottleneck' : ''}`;
+        div.innerHTML = `
+          <h3>${s.name}</h3>
+          <span class="badge ${s.load > s.cap ? 'danger' : 'ok'}">
+            ${s.load > s.cap ? 'BOTTLENECK' : 'HEALTHY'}
+          </span>
+          <div style="font-size:0.82rem;color:#cbd5e1;">Load: <b>${s.load}</b> / ${s.cap} u/hr</div>
+          <div style="font-size:0.82rem;color:#94a3b8;">Power: ${s.kw} kW</div>
+          <div class="bar-wrap"><div class="bar ${s.load > s.cap ? 'danger' : ''}" style="width:${Math.min(util, 100)}%"></div></div>
+        `;
+        pipe.appendChild(div);
+      });
+
+      const baseKw = stations.reduce((a, b) => a + b.kw, 0);
+      const price = tiers[currentTier].price;
+      const baselineCost = Math.round(baseKw * price * 24);
+      const optCost = optimized && currentTier === 'peak' ? Math.round(baselineCost * 0.79) : baselineCost;
+
+      el('costVal').textContent = `€${optCost.toLocaleString()}`;
+      el('costDelta').textContent = optimized && currentTier === 'peak'
+        ? `Saved €${(baselineCost - optCost).toLocaleString()} (21% vs Baseline)`
+        : 'Baseline (No load shifting)';
+      el('costDelta').style.color = optimized && currentTier === 'peak' ? '#22c55e' : '#94a3b8';
+
+      el('tpVal').textContent = `${stations[4].load} u/hr`;
+      el('priceVal').textContent = `€${price.toFixed(2)}/kWh`;
+      el('priceLabel').textContent = tiers[currentTier].label;
+      el('priceLabel').style.color = tiers[currentTier].color;
+
+      el('bnVal').textContent = worst ? worst : 'None';
+      el('bnVal').style.color = worst ? '#ef4444' : '#22c55e';
+    }
+
+    el('optBtn').addEventListener('click', () => {
+      optimized = !optimized;
+      el('optBtn').textContent = optimized ? 'Optimization ON (Shifting Load)' : 'Enable Energy Optimization';
+      el('optBtn').classList.toggle('active', optimized);
+      render();
+    });
+
+    ['loadSlider', 'stowSlider', 'packSlider'].forEach(id => {
+      el(id).addEventListener('input', render);
+    });
+
+    document.querySelectorAll('.pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.pill').forEach(b => b.classList.remove('selected'));
+        btn.classList.add('selected');
+        currentTier = btn.dataset.tier;
+        render();
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>
